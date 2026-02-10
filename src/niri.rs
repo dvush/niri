@@ -4332,6 +4332,14 @@ impl Niri {
 
         self.update_render_elements(Some(output));
 
+        // Optionally send frame callbacks before rendering, like Sway does. This lets
+        // clients start preparing their next frame in parallel with the compositor's
+        // rendering, reducing latency by up to one frame.
+        let early_callbacks = self.config.borrow().debug.send_frame_callbacks_before_render;
+        if early_callbacks {
+            self.send_frame_callbacks(output);
+        }
+
         let mut res = RenderResult::Skipped;
         if self.monitors_active {
             let state = self.output_state.get_mut(output).unwrap();
@@ -4415,7 +4423,7 @@ impl Niri {
 
         self.refresh_on_demand_vrr(backend, output);
 
-        // Send the frame callbacks.
+        // Send the frame callbacks (unless we already sent them before rendering).
         //
         // FIXME: The logic here could be a bit smarter. Currently, during an animation, the
         // surfaces that are visible for the very last frame (e.g. because the camera is moving
@@ -4426,7 +4434,9 @@ impl Niri {
         //
         // However, this should probably be restricted to sending frame callbacks to more surfaces,
         // to err on the safe side.
-        self.send_frame_callbacks(output);
+        if !early_callbacks {
+            self.send_frame_callbacks(output);
+        }
         backend.with_primary_renderer(|renderer| {
             #[cfg(feature = "xdp-gnome-screencast")]
             {
